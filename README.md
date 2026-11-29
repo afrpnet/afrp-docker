@@ -43,26 +43,24 @@ docker run -d \
 
 > 💡 `-p 7400:7400` 是 frpc 自带管理面板的端口，映射后容器外才能打开面板；不用管理面板可以不映射。
 
-> 🇨🇳 **国内推荐用自有域名源**（EdgeOne 加速，地址比 ACR 短，镜像层由客户端直连国内 OSS）：
->
-> ```bash
-> docker pull pull.afrp.net/afrp/afrp:latest
-> docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data pull.afrp.net/afrp/afrp:latest
-> ```
->
-> 同一镜像同时发布到阿里云 ACR 个人版（国内拉取同样快）：
->
-> ```bash
-> docker pull crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
-> docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
-> ```
->
-> 📦 同一镜像同时发布到 GitHub Container Registry（海外拉取更快）：
->
-> ```bash
-> docker pull ghcr.io/afrpnet/afrp-docker:latest
-> docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data ghcr.io/afrpnet/afrp-docker:latest
-> ```
+> 🇨🇳 **国内推荐用自有域名源** `pull.afrp.net/afrp/afrp`（EdgeOne 加速，地址短，镜像层由客户端直连国内 OSS）。
+
+## 镜像源
+
+同一镜像发布到四个源，内容完全一致，任选其一：
+
+| 源 | 拉取命令 | 适用 |
+|------|------|------|
+| 自有域名（推荐国内） | `docker pull pull.afrp.net/afrp/afrp:latest` | 国内，走 EdgeOne 加速 |
+| 阿里云 ACR 个人版 | `docker pull crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest` | 国内 |
+| Docker Hub | `docker pull afrp/afrp:latest` | 海外 |
+| GitHub Container Registry | `docker pull ghcr.io/afrpnet/afrp-docker:latest` | 海外 |
+
+用哪个源拉取，`docker run` 时就写同一个地址：
+
+```bash
+docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data pull.afrp.net/afrp/afrp:latest
+```
 
 
 ## 使用说明
@@ -85,6 +83,8 @@ docker stop afrp-web && docker rm afrp-web
 docker pull afrp/afrp:latest
 docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data afrp/afrp:latest
 ```
+
+> 拉取地址请换成当初部署时用的那个源（见上方「镜像源」），四个源的镜像内容一致，换源不影响数据卷。
 
 仓库内的 `deploy.sh` 已包含上述命令，可直接执行：
 
