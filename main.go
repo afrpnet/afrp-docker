@@ -1494,14 +1494,17 @@ func handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := loadConfig()
-	cfg.AutoStart = true
-	saveConfig(cfg)
 	writeFrpcConfig(cfg)
 
 	if err := startFrpcProcess(cfg); err != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
+
+	// 启动成功才记住「自动拉起」，失败时保持原状
+	cfg = loadConfig()
+	cfg.AutoStart = true
+	saveConfig(cfg)
 
 	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }
