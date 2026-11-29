@@ -53,6 +53,28 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "display=${display}" >> "$GITHUB_OUTPUT"
 
+      # frpc 官方镜像没有 latest 标签，FROM 只能写具体版本，这里每次构建解析当前最新版本传入
+      - name: Resolve latest frpc version
+        id: frpc
+        run: |
+          version=""
+          if curl -fsSL --max-time 30 https://www.afrp.net/download/manifest.json -o /tmp/manifest.json; then
+            version=$(jq -r '[.items[] | select(.kind == "frpc" and .latest == true) | .version] | max' /tmp/manifest.json 2>/dev/null || true)
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version=$(curl -fsSL --max-time 30 https://api.github.com/repos/fatedier/frp/releases/latest 2>/dev/null | jq -r '.tag_name // ""' | tr -d 'v' || true)
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "未能解析 frpc 最新版本，沿用 Dockerfile 默认值" >&2
+            version=""
+          fi
+          if [ -n "$version" ]; then
+            echo "version=v${version}" >> "$GITHUB_OUTPUT"
+            echo "本次构建使用 frpc v${version}"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
@@ -60,6 +82,7 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.version.outputs.display }}
+            FRPC_VERSION=${{ steps.frpc.outputs.version || 'v0.72.0' }}
           # ACR 个人版不支持 BuildKit 的 OCI attestation（empty descriptor）清单
           provenance: false
           sbom: false

@@ -1,5 +1,8 @@
 # 阶段1: 从 frp 官方镜像获取 frpc
-FROM fatedier/frpc:v0.71.1 AS frpc
+# frpc 官方镜像没有 latest 标签，FROM 必须写具体版本；
+# 版本由构建参数传入：CI 每次构建都会解析当前最新版本传进来，本地构建用下面的默认值
+ARG FRPC_VERSION=v0.72.0
+FROM fatedier/frpc:${FRPC_VERSION} AS frpc
 
 # 阶段2: 构建 Go 后端
 FROM golang:1.22-alpine AS builder

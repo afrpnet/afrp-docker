@@ -138,7 +138,14 @@ docker run --rm -v afrp-data:/data -v $(pwd):/backup alpine tar xzf /backup/afrp
 
 ### frpc 版本
 
-frpc 二进制直接从 `fatedier/frpc:v0.71.1` 官方镜像复制，无需手动下载，保证版本正确性和兼容性。镜像内的版本号记录在 `/usr/local/share/frpc-version`，页面「frpc 二进制程序」卡片会显示为「镜像内置」。
+frpc 二进制直接从 `fatedier/frpc` 官方镜像复制，无需手动下载，保证版本正确性和兼容性。镜像内的版本号记录在 `/usr/local/share/frpc-version`，页面「frpc 二进制程序」卡片会显示为「镜像内置」。
+
+官方 frpc 镜像没有 `latest` 标签，`FROM` 只能写具体版本，所以版本由构建参数 `FRPC_VERSION` 传入：CI 每次构建都会先解析当前最新版本（优先取官网 `manifest.json`，取不到再退回 fatedier/frp 的最新 release），再传给 Dockerfile，因此每次发布出来的镜像内置基线都是当时最新的 frpc；本地手动构建时用 Dockerfile 里的默认值。
+
+```bash
+# 本地构建指定版本
+docker build --build-arg FRPC_VERSION=v0.72.0 -t afrp/afrp .
+```
 
 页面上的「frpc 二进制程序」卡片可以直接在线升级，不用重建镜像：
 
@@ -147,10 +154,10 @@ frpc 二进制直接从 `fatedier/frpc:v0.71.1` 官方镜像复制，无需手�
 - 升级后的二进制程序放在数据卷里，重建容器不会丢；「恢复内置版本」删掉它，回到镜像自带的基线
 - 升级前会先执行一次新二进制程序确认能跑起来，架构不符时不会覆盖现有二进制程序
 
-如需升级镜像内的基线版本，修改 `Dockerfile` 中的 `FROM fatedier/frpc:vX.Y.Z` 后重新构建：
+如需固定某个版本的基线（例如验证旧版本），构建时传 `FRPC_VERSION` 即可：
 
 ```bash
-docker build -t afrp/afrp .
+docker build --build-arg FRPC_VERSION=v0.71.1 -t afrp/afrp .
 ```
 
 ## API 接口
