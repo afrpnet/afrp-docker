@@ -49,6 +49,13 @@ docker run -d \
 > docker pull crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
 > docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
 > ```
+>
+> 📦 同一镜像同时发布到 GitHub Container Registry：
+>
+> ```bash
+> docker pull ghcr.io/afrpnet/afrp-docker:latest
+> docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data ghcr.io/afrpnet/afrp-docker:latest
+> ```
 
 
 ## 使用说明
@@ -57,7 +64,7 @@ docker run -d \
 2. **服务器**：选择节点。系统会按账号记住这次选择，下次登录自动回填；frpc 运行期间下拉框锁定，需先停止才能切换
 3. **Client Secret**：首次使用需粘贴官网「连接说明」里的密钥，或在页面点击「生成新密钥」由官网接口签发。密钥按账号保存，切换账号时自动取用对应密钥并写入 `frpc.toml`
 4. **隧道**：点击「+ 添加隧道」填写名称、类型、本地 IP/端口等信息，保存后自动重启 frpc 使其立即生效；「隧道管理」标题右侧的「配置文件」可打开 `frpc.toml` 直接编辑，保存后文件里的隧道会同步到隧道列表，并自动重启 frpc；在 frpc 管理面板的「配置」页改过 `frpc.toml` 后，回到网页点「刷新」即可看到这些隧道
-5. **启动**：点击「启动」按钮，frpc 开始运行；「停止」可断开
+5. **启动**：点击「启动」按钮，frpc 开始运行；「停止」可断开。点过「启动」后，容器或系统重启会自动把 frpc 拉起来（进程意外退出也会自动重拉）；点「停止」则不再自动启动
 6. **管理面板**：「状态」下方的小字勾选项「启用 frpc 管理面板」可开启 frpc 自带的 Web 面板，勾选后自动生成随机账号密码、写入 `frpc.toml` 的 `webServer` 段和 `[store]` 段并重启 frpc，下方会显示面板地址、账号和密码（Docker 部署需映射该端口，`-p 7400:7400`）
 7. **监控**：查看运行状态与实时日志；「frpc 二进制程序」卡片可查看当前二进制程序版本并在线升级
 8. **主题**：登录卡片右上角（登录后位于「退出登录」旁）可切换深色 / 浅色，默认跟随系统，选择结果记在浏览器本地

@@ -34,6 +34,8 @@ var (
 
 type Config struct {
 	Enabled     bool   `json:"enabled"`
+	// 点过「启动」后置位：容器/系统重启后据此自动拉起 frpc；点「停止」会清掉
+	AutoStart   bool   `json:"auto_start"`
 	ServerAddr  string `json:"server_addr"`
 	ServerPort  int    `json:"server_port"`
 	User        string `json:"user"`
@@ -206,7 +208,71 @@ func main() {
 	http.Handle("/", indexHandler(webDir))
 
 	log.Println("AFRP Web UI starting on :8000")
+
+	// 容器或系统重启后自动把 frpc 拉起来，省得每次都要手点「启动」
+	go watchFrpc()
+	autoStartFrpc()
+
 	log.Fatal(http.ListenAndServe(":8000", nil))
+}
+
+// 自动启动 frpc：之前手动点过「启动」（config 里 auto_start 为真）且账号有密钥时才拉起
+func autoStartFrpc() {
+	cfg := loadConfig()
+	if !cfg.Enabled || !cfg.AutoStart {
+		return
+	}
+	if cfg.currentSecret() == "" {
+		log.Println("frpc 已启用但没有服务器密钥，跳过自动启动")
+		return
+	}
+
+	writeFrpcConfig(cfg)
+
+	frpcMu.Lock()
+	err := startFrpcProcess(cfg)
+	frpcMu.Unlock()
+	if err != nil {
+		log.Printf("自动启动 frpc 失败: %v", err)
+		return
+	}
+	log.Println("frpc 已自动启动")
+}
+
+// 守护 frpc 子进程：进程意外退出后自动重拉（用户手动停止过的除外）
+func watchFrpc() {
+	backoff := 5 * time.Second
+	for {
+		time.Sleep(5 * time.Second)
+
+		frpcMu.Lock()
+		running := frpcCmd != nil && frpcCmd.Process != nil
+		frpcMu.Unlock()
+
+		if running {
+			backoff = 5 * time.Second
+			continue
+		}
+
+		cfg := loadConfig()
+		if !cfg.Enabled || !cfg.AutoStart || cfg.currentSecret() == "" {
+			continue
+		}
+
+		log.Println("frpc 未在运行，自动拉起")
+		frpcMu.Lock()
+		err := startFrpcProcess(cfg)
+		frpcMu.Unlock()
+		if err != nil {
+			log.Printf("自动拉起 frpc 失败: %v", err)
+			if backoff < time.Minute {
+				backoff *= 2
+			}
+			time.Sleep(backoff)
+			continue
+		}
+		backoff = 5 * time.Second
+	}
 }
 
 // indexHandler 负责首页：把 {{APP_VERSION}} 占位符替换成构建版本号后输出，
@@ -1428,6 +1494,8 @@ func handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := loadConfig()
+	cfg.AutoStart = true
+	saveConfig(cfg)
 	writeFrpcConfig(cfg)
 
 	if err := startFrpcProcess(cfg); err != nil {
@@ -1436,6 +1504,14 @@ func handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+}
+
+// 打开 frpc 日志：追加写，守护重启时保留上一次退出前的现场；过大则先清空
+func openFrpcLog() (*os.File, error) {
+	if fi, err := os.Stat(logFile); err == nil && fi.Size() > 8*1024*1024 {
+		os.Remove(logFile)
+	}
+	return os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 }
 
 // 启动 frpc 进程（调用方需持有 frpcMu 锁）
@@ -1450,7 +1526,7 @@ func startFrpcProcess(cfg Config) error {
 		return fmt.Errorf("尚未设置服务器密钥，请先设置或生成 Client Secret")
 	}
 
-	logF, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	logF, err := openFrpcLog()
 	if err != nil {
 		return err
 	}
@@ -1460,6 +1536,7 @@ func startFrpcProcess(cfg Config) error {
 	cmd.Stderr = logF
 
 	if err := cmd.Start(); err != nil {
+		logF.Close()
 		return err
 	}
 	frpcCmd = cmd
@@ -1484,6 +1561,11 @@ func handleStop(w http.ResponseWriter, r *http.Request) {
 	defer frpcMu.Unlock()
 
 	stopFrpc()
+
+	// 手动停止后不再自动拉起，直到再次点「启动」
+	cfg := loadConfig()
+	cfg.AutoStart = false
+	saveConfig(cfg)
 
 	json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }
