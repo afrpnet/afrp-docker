@@ -43,14 +43,21 @@ docker run -d \
 
 > 💡 `-p 7400:7400` 是 frpc 自带管理面板的端口，映射后容器外才能打开面板；不用管理面板可以不映射。
 
-> 🇨🇳 同一镜像同时发布到阿里云 ACR 个人版（国内拉取更快）：
+> 🇨🇳 **国内推荐用自有域名源**（EdgeOne 加速，地址比 ACR 短，镜像层由客户端直连国内 OSS）：
+>
+> ```bash
+> docker pull pull.afrp.net/afrp/afrp:latest
+> docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data pull.afrp.net/afrp/afrp:latest
+> ```
+>
+> 同一镜像同时发布到阿里云 ACR 个人版（国内拉取同样快）：
 >
 > ```bash
 > docker pull crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
 > docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data crpi-31z6v1rz7y15fca2.cn-beijing.personal.cr.aliyuncs.com/afrp/afrp:latest
 > ```
 >
-> 📦 同一镜像同时发布到 GitHub Container Registry：
+> 📦 同一镜像同时发布到 GitHub Container Registry（海外拉取更快）：
 >
 > ```bash
 > docker pull ghcr.io/afrpnet/afrp-docker:latest
