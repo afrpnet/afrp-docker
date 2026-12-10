@@ -8,7 +8,7 @@ FROM fatedier/frpc:${FRPC_VERSION} AS frpc
 FROM golang:1.22-alpine AS builder
 WORKDIR /build
 ARG VERSION=dev
-COPY main.go core.go .
+COPY main.go core.go auth.go .
 RUN go mod init afrp-web && go build -ldflags "-X main.appVersion=${VERSION}" -o afrp-web .
 
 # 阶段3: 最终运行镜像
