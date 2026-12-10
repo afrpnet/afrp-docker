@@ -23,29 +23,32 @@ Docker 版 AFRP 内网穿透客户端，通过浏览器管理 frpc。无需安�
 ## 快速开始
 
 ```bash
-# 拉取镜像
-docker pull afrp/afrp
+# 拉取镜像（建议指定版本号，latest 随时会变）
+docker pull afrp/afrp:1.4.1
 
 # 运行容器（配置持久化到 docker volume）
 docker run -d \
   --name afrp-web \
   --restart unless-stopped \
-  -p 8000:8000 \
-  -p 7400:7400 \
+  -p 127.0.0.1:8000:8000 \
+  -p 127.0.0.1:7400:7400 \
   -v afrp-data:/data \
-  afrp/afrp
+  -e AFRP_WEB_USER=你的面板账号 \
+  -e AFRP_WEB_PASSWORD=你的面板密码 \
+  afrp/afrp:1.4.1
 
-# 访问 Web UI
-# http://localhost:8000
+# 访问 Web UI（面板只监听回环，用 SSH 隧道打开）
+ssh -L 8000:127.0.0.1:8000 root@<服务器IP>
+# 然后浏览器打开 http://127.0.0.1:8000，用上面设置的面板账号密码登录
 ```
 
 > ⚠️ `-v afrp-data:/data` 必须挂载。配置、Client Secret、隧道都存放在 `/data` 下，漏挂卷会新建匿名卷，表现为「重启后又要重新登录、密钥又变成未设置」。
 
-> 🔒 Web UI 全站需要登录。首次启动会自动生成账号口令并打印在容器日志里，用浏览器打开会弹出登录框。
+> 🔒 **面板端口务必只绑 `127.0.0.1`**。面板能读写客户端密钥、能用容器里的 frpc 身份开公网隧道，一旦面板被公网访问，等于把这些能力交给任何路过的人；只绑回环再走 SSH 隧道访问，是最稳的做法。
 
-> 💡 `-p 7400:7400` 是 frpc 自带管理面板的端口，映射后容器外才能打开面板；不用管理面板可以不映射。
+> 💡 `-p 127.0.0.1:7400:7400` 是 frpc 自带管理面板的端口，同样只在本机监听；不用管理面板可以不映射。
 
-> 🔒 面板能读写客户端密钥，**不要把 8000 端口直接暴露到公网**。推荐只绑回环地址，用 SSH 隧道访问：`ssh -L 8000:127.0.0.1:8000 root@<服务器IP>`。
+> 🔐 面板所有接口都要口令，建议用环境变量指定，别依赖自动生成（生成的口令只落在 `/data/config/web_auth.json` 和容器日志里）。
 
 ### 访问鉴权
 
@@ -99,7 +102,12 @@ docker run -d --name afrp-web --restart unless-stopped \
 用哪个源拉取，`docker run` 时就写同一个地址：
 
 ```bash
-docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data pull.afrp.net/afrp/afrp:latest
+docker run -d --name afrp-web --restart unless-stopped \
+  -p 127.0.0.1:8000:8000 -p 127.0.0.1:7400:7400 \
+  -v afrp-data:/data \
+  -e AFRP_WEB_USER=你的面板账号 \
+  -e AFRP_WEB_PASSWORD=你的面板密码 \
+  pull.afrp.net/afrp/afrp:1.4.1
 ```
 
 
@@ -110,7 +118,7 @@ docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400
 3. **Client Secret**：首次使用需粘贴官网「连接说明」里的密钥，或在页面点击「生成新密钥」由官网接口签发。密钥按账号保存，切换账号时自动取用对应密钥并写入 `frpc.toml`
 4. **隧道**：点击「+ 添加隧道」填写名称、类型、本地 IP/端口等信息，保存后自动重启 frpc 使其立即生效；「隧道管理」标题右侧的「配置文件」可打开 `frpc.toml` 直接编辑，保存后文件里的隧道会同步到隧道列表，并自动重启 frpc；在 frpc 管理面板的「配置」页改过 `frpc.toml` 后，回到网页点「刷新」即可看到这些隧道
 5. **启动**：点击「启动」按钮，frpc 开始运行；「停止」可断开。点过「启动」后，容器或系统重启会自动把 frpc 拉起来（进程意外退出也会自动重拉）；点「停止」则不再自动启动
-6. **管理面板**：「状态」下方的小字勾选项「启用 frpc 管理面板」可开启 frpc 自带的 Web 面板，勾选后自动生成随机账号密码、写入 `frpc.toml` 的 `webServer` 段和 `[store]` 段并重启 frpc，下方会显示面板地址、账号和密码（Docker 部署需映射该端口，`-p 7400:7400`）
+6. **管理面板**：「状态」下方的小字勾选项「启用 frpc 管理面板」可开启 frpc 自带的 Web 面板，勾选后自动生成随机账号密码、写入 `frpc.toml` 的 `webServer` 段和 `[store]` 段并重启 frpc，下方会显示面板地址、账号和密码（Docker 部署需映射该端口，且只绑本机：`-p 127.0.0.1:7400:7400`）
 7. **监控**：查看运行状态与实时日志；「frpc 二进制程序」卡片可查看当前二进制程序版本并在线升级
 8. **主题**：登录卡片右上角（登录后位于「退出登录」旁）可切换深色 / 浅色，默认跟随系统，选择结果记在浏览器本地
 
@@ -120,11 +128,16 @@ docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400
 
 ```bash
 docker stop afrp-web && docker rm afrp-web
-docker pull afrp/afrp:latest
-docker run -d --name afrp-web --restart unless-stopped -p 8000:8000 -p 7400:7400 -v afrp-data:/data afrp/afrp:latest
+docker pull afrp/afrp:1.4.1
+docker run -d --name afrp-web --restart unless-stopped \
+  -p 127.0.0.1:8000:8000 -p 127.0.0.1:7400:7400 \
+  -v afrp-data:/data \
+  -e AFRP_WEB_USER=你的面板账号 \
+  -e AFRP_WEB_PASSWORD=你的面板密码 \
+  afrp/afrp:1.4.1
 ```
 
-> 拉取地址请换成当初部署时用的那个源（见上方「镜像源」），四个源的镜像内容一致，换源不影响数据卷。
+> 拉取地址请换成当初部署时用的那个源（见上方「镜像源」），四个源的镜像内容一致，换源不影响数据卷。端口绑定和口令环境变量要和首次部署时保持一致，别在升级时漏掉。
 
 仓库内的 `deploy.sh` 已包含上述命令，可直接执行：
 
@@ -252,7 +265,7 @@ AFRP_WEB_PASSWORD=devpass go run main.go
 docker build -t afrp/afrp .
 
 # 运行测试
-docker run -d --name afrp-web -p 8000:8000 -p 7400:7400 -v afrp-data:/data afrp/afrp
+docker run -d --name afrp-web -p 127.0.0.1:8000:8000 -p 127.0.0.1:7400:7400 -v afrp-data:/data afrp/afrp
 ```
 
 ## 项目结构
