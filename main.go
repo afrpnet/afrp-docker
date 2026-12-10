@@ -84,7 +84,7 @@ func (c *Config) getAccountSecret(identity string) string {
 	if c.AccountSecrets == nil {
 		return ""
 	}
-	return c.AccountSecrets[accountKey(identity)]
+	return usableSecret(c.AccountSecrets[accountKey(identity)])
 }
 
 // 当前登录账号的 Client Secret
@@ -94,7 +94,7 @@ func (c *Config) currentSecret() string {
 	}
 	if len(c.AccountSecrets) == 0 {
 		// 旧版配置只有单个全局密钥，归属于当前账号
-		return c.ClientSecret
+		return usableSecret(c.ClientSecret)
 	}
 	return ""
 }
@@ -1677,11 +1677,14 @@ func loadConfig() Config {
 		return cfg
 	}
 	json.Unmarshal(data, &cfg)
+	// 密钥、登录令牌这些敏感字段落盘时加密的，读进来先解开
+	cfg.decryptSecrets()
 	return cfg
 }
 
 func saveConfig(cfg Config) {
-	data, _ := json.MarshalIndent(cfg, "", "  ")
+	// 敏感字段落盘前加密，别以明文躺在数据卷里
+	data, _ := json.MarshalIndent(cfg.forStorage(), "", "  ")
 	os.WriteFile(configFile, data, 0600)
 }
 

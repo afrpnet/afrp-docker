@@ -37,14 +37,19 @@ docker run -d \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
   afrp/afrp:1.4.1
 
-# 访问 Web UI（面板只监听回环，用 SSH 隧道打开）
+# 访问 Web UI（默认面板只监听回环，用 SSH 隧道打开）
 ssh -L 8000:127.0.0.1:8000 root@<服务器IP>
 # 然后浏览器打开 http://127.0.0.1:8000，用上面设置的面板账号密码登录
 ```
 
 > ⚠️ `-v afrp-data:/data` 必须挂载。配置、Client Secret、隧道都存放在 `/data` 下，漏挂卷会新建匿名卷，表现为「重启后又要重新登录、密钥又变成未设置」。
 
-> 🔒 **面板端口务必只绑 `127.0.0.1`**。面板能读写客户端密钥、能用容器里的 frpc 身份开公网隧道，一旦面板被公网访问，等于把这些能力交给任何路过的人；只绑回环再走 SSH 隧道访问，是最稳的做法。
+> 🔒 **面板可以公网访问，但前提是设了强口令**。面板能读写客户端密钥、能用容器里的 frpc 身份开公网隧道，所以默认示例仍只绑 `127.0.0.1`（走 SSH 隧道最稳）；确实要公网暴露，把端口映射改成 `-p 8000:8000`，同时必须：
+>
+> - 设置 `AFRP_WEB_USER` / `AFRP_WEB_PASSWORD` 为强口令（自动生成的口令别用在公网），别用空口令；
+> - 前面挂一层 HTTPS 反代（Caddy / Nginx），面板本身只提供 HTTP，别裸奔在公网上；
+> - 防火墙只放行反代的那一个端口，frpc 管理面板 7400 继续只绑回环、不映射到公网；
+> - 密钥在数据卷里是加密存放的（见下方 🔐 说明），但面板本身一旦被登入，密钥就等于交出去了——口令强度是唯一防线。
 
 > 💡 `-p 127.0.0.1:7400:7400` 是 frpc 自带管理面板的端口，同样只在本机监听；不用管理面板可以不映射。
 
@@ -164,7 +169,8 @@ docker run --rm -v afrp-data:/data -v $(pwd):/backup alpine tar xzf /backup/afrp
 
 | 路径 | 说明 |
 |------|------|
-| `/data/config/config.json` | 主配置：账号、服务器、密钥、隧道列表 |
+| `/data/config/config.json` | 主配置：账号、服务器、密钥、隧道列表（密钥字段加密存放） |
+| `/data/config/master.key` | 加密主密钥（首次运行自动生成，权限 600） |
 | `/data/config/frpc.toml` | 自动生成的 frpc 配置，启动时直接使用 |
 | `/data/config/frpc_store.json` | 管理面板的代理存储文件（启用管理面板后生成） |
 | `/data/config/web_auth.json` | 面板登录账号口令（未用环境变量指定时自动生成） |
@@ -179,6 +185,8 @@ docker run --rm -v afrp-data:/data -v $(pwd):/backup alpine tar xzf /backup/afrp
 | `account_secrets` | 账号 → Client Secret 映射，切换账号时按账号取用 |
 | `account_servers` | 账号 → 最后选择的服务器 ID，登录时自动恢复 |
 | `client_secret` | 当前账号的密钥（旧版单账号配置，升级后会自动归档进 `account_secrets`） |
+
+> 🔐 密钥、登录令牌这些敏感字段在 `config.json` 里是加密存放的（`enc:v1:` 开头），主密钥在 `/data/config/master.key`；老版本留下的明文配置读写一次就自动转成密文。主密钥可用环境变量 `AFRP_WEB_MASTER_KEY` 指定（32 字节 hex 或 base64），便于把密钥放到数据卷之外；主密钥丢了，配置里的密钥就解不开，只能重新登录重新签发。
 
 ### 管理面板与隧道管理
 
