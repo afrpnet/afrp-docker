@@ -1428,7 +1428,8 @@ async function loadPanelConfig() {
 }
 
 // 渲染管理面板访问提示：地址 / 账号 / 密码
-function renderPanelHint(cfg) {
+// 面板口令不随配置接口下发，需要时单独取
+async function renderPanelHint(cfg) {
   const el = document.getElementById('panel-hint');
   if (!cfg || !cfg.web_server_enabled) {
     el.innerHTML = '';
@@ -1439,8 +1440,20 @@ function renderPanelHint(cfg) {
   const host = location.hostname || '<本机IP>';
   const port = cfg.web_server_port || 7400;
   const url = 'http://' + host + ':' + port;
-  const user = cfg.web_server_user || '';
-  const pass = cfg.web_server_password || '';
+  let user = cfg.web_server_user || '';
+  let pass = cfg.web_server_password || '';
+  if (!pass) {
+    try {
+      const credRes = await fetch('/api/panel-credential');
+      if (credRes.ok) {
+        const cred = await credRes.json();
+        user = cred.user || user;
+        pass = cred.password || '';
+      }
+    } catch (err) {
+      console.error('Failed to load panel credential:', err);
+    }
+  }
   el.innerHTML =
     '<span>管理面板：<a href="' + url + '" target="_blank" rel="noreferrer">' + url + '</a></span>' +
     '<span>账号：<code>' + escapeHtml(user) + '</code></span>' +

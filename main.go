@@ -183,37 +183,57 @@ func main() {
 	// 旧版本写的是 INI 格式配置（frpc.ini），现已改为 frpc.toml；清掉残留文件，避免旧密钥明文留在磁盘上
 	os.Remove(filepath.Join(configDir, "frpc.ini"))
 
-	http.HandleFunc("/api/login", handleLogin)
-	http.HandleFunc("/api/user", handleUser)
-	http.HandleFunc("/api/plans", handlePlans)
-	http.HandleFunc("/api/config", handleConfig)
-	http.HandleFunc("/api/secret", handleSecret)
-	http.HandleFunc("/api/frpc-toml", handleFrpcToml)
-	http.HandleFunc("/api/tunnels", handleTunnels)
-	http.HandleFunc("/api/start", handleStart)
-	http.HandleFunc("/api/stop", handleStop)
-	http.HandleFunc("/api/status", handleStatus)
-	http.HandleFunc("/api/log", handleLog)
-	http.HandleFunc("/api/core", handleCoreInfo)
-	http.HandleFunc("/api/core/upgrade", handleCoreUpgrade)
-	http.HandleFunc("/api/core/restore", handleCoreRestore)
-	
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/login", handleLogin)
+	mux.HandleFunc("/api/user", handleUser)
+	mux.HandleFunc("/api/plans", handlePlans)
+	mux.HandleFunc("/api/config", handleConfig)
+	mux.HandleFunc("/api/secret", handleSecret)
+	mux.HandleFunc("/api/panel-credential", handlePanelCredential)
+	mux.HandleFunc("/api/frpc-toml", handleFrpcToml)
+	mux.HandleFunc("/api/tunnels", handleTunnels)
+	mux.HandleFunc("/api/start", handleStart)
+	mux.HandleFunc("/api/stop", handleStop)
+	mux.HandleFunc("/api/status", handleStatus)
+	mux.HandleFunc("/api/log", handleLog)
+	mux.HandleFunc("/api/core", handleCoreInfo)
+	mux.HandleFunc("/api/core/upgrade", handleCoreUpgrade)
+	mux.HandleFunc("/api/core/restore", handleCoreRestore)
+
 	// 使用相对路径适配 Windows/Linux
 	webDir := "./web"
 	if _, err := os.Stat(webDir); os.IsNotExist(err) {
 		// 如果相对路径不存在，尝试 Docker 容器内的路径
 		webDir = "/web"
 	}
-	
-	http.Handle("/", indexHandler(webDir))
 
-	log.Println("AFRP Web UI starting on :8000")
+	mux.Handle("/", indexHandler(webDir))
+
+	// 面板必须鉴权：接口会读写客户端密钥与账号凭据，裸奔等于把凭据送人
+	cred, generated, err := resolvePanelCredential()
+	if err != nil {
+		log.Fatalf("面板鉴权初始化失败: %v", err)
+	}
+	auth := newPanelAuth(cred)
+	if generated {
+		log.Printf("已生成面板访问口令：用户=%s 密码=%s", cred.User, cred.Password)
+	} else {
+		log.Printf("面板鉴权已启用，用户=%s", cred.User)
+	}
+	log.Printf("可用环境变量 AFRP_WEB_USER / AFRP_WEB_PASSWORD 覆盖，或直接修改 %s", panelAuthPath())
+
+	addr := strings.TrimSpace(os.Getenv("AFRP_WEB_ADDR"))
+	if addr == "" {
+		addr = ":8000"
+	}
+	log.Printf("AFRP Web UI starting on %s", addr)
 
 	// 容器或系统重启后自动把 frpc 拉起来，省得每次都要手点「启动」
 	go watchFrpc()
 	autoStartFrpc()
 
-	log.Fatal(http.ListenAndServe(":8000", nil))
+	handler := securityHeaders(auth.middleware(mux))
+	log.Fatal(http.ListenAndServe(addr, handler))
 }
 
 // 自动启动 frpc：之前手动点过「启动」（config 里 auto_start 为真）且账号有密钥时才拉起
@@ -744,7 +764,7 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		if changed {
 			saveConfig(merged)
 		}
-		json.NewEncoder(w).Encode(merged)
+		json.NewEncoder(w).Encode(redactConfig(merged))
 	case "POST":
 		var updates map[string]interface{}
 		if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
@@ -841,13 +861,12 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":                  true,
-			"web_server_enabled":  cfg.WebServerEnabled,
-			"web_server_addr":     cfg.WebServerAddr,
-			"web_server_port":     cfg.WebServerPort,
-			"web_server_user":     cfg.WebServerUser,
-			"web_server_password": cfg.WebServerPassword,
-			"restarted":           restarted,
+			"ok":                 true,
+			"web_server_enabled": cfg.WebServerEnabled,
+			"web_server_addr":    cfg.WebServerAddr,
+			"web_server_port":    cfg.WebServerPort,
+			"web_server_user":    cfg.WebServerUser,
+			"restarted":          restarted,
 		})
 	}
 }
@@ -919,7 +938,7 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 		cfg.Tunnels = proxies
 		saveConfig(cfg)
 
-		if err := os.WriteFile(frpcConfigFile, []byte(req.Content), 0644); err != nil {
+		if err := os.WriteFile(frpcConfigFile, []byte(req.Content), 0600); err != nil {
 			json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
@@ -938,6 +957,19 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", 405)
 	}
+}
+
+// handlePanelCredential 单独取 frpc 管理面板的账号密码；配置接口不再回显口令
+func handlePanelCredential(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		http.Error(w, "method not allowed", 405)
+		return
+	}
+	cfg := loadConfig()
+	json.NewEncoder(w).Encode(map[string]string{
+		"user":     cfg.WebServerUser,
+		"password": cfg.WebServerPassword,
+	})
 }
 
 func handleSecret(w http.ResponseWriter, r *http.Request) {
@@ -1073,7 +1105,7 @@ func saveStoreFile(cfg Config, f storeFile) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(storeFilePath(cfg), data, 0644)
+	return os.WriteFile(storeFilePath(cfg), data, 0600)
 }
 
 // frpc 支持的代理类型
@@ -1650,7 +1682,17 @@ func loadConfig() Config {
 
 func saveConfig(cfg Config) {
 	data, _ := json.MarshalIndent(cfg, "", "  ")
-	os.WriteFile(configFile, data, 0644)
+	os.WriteFile(configFile, data, 0600)
+}
+
+// redactConfig 配置接口不回显密钥：账号密钥、登录 token、面板密码都不在这里出
+func redactConfig(cfg Config) Config {
+	out := cfg
+	out.ClientSecret = ""
+	out.LoginToken = ""
+	out.AccountSecrets = nil
+	out.WebServerPassword = ""
+	return out
 }
 
 // 重新生成 frpc.toml
@@ -1733,7 +1775,7 @@ path = "%s"
 		toml += "\n" + block
 	}
 
-	os.WriteFile(frpcConfigFile, []byte(toml), 0644)
+	os.WriteFile(frpcConfigFile, []byte(toml), 0600)
 }
 
 // 重新生成 frpc.toml

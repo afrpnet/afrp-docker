@@ -41,7 +41,47 @@ docker run -d \
 
 > ⚠️ `-v afrp-data:/data` 必须挂载。配置、Client Secret、隧道都存放在 `/data` 下，漏挂卷会新建匿名卷，表现为「重启后又要重新登录、密钥又变成未设置」。
 
+> 🔒 Web UI 全站需要登录。首次启动会自动生成账号口令并打印在容器日志里，用浏览器打开会弹出登录框。
+
 > 💡 `-p 7400:7400` 是 frpc 自带管理面板的端口，映射后容器外才能打开面板；不用管理面板可以不映射。
+
+> 🔒 面板能读写客户端密钥，**不要把 8000 端口直接暴露到公网**。推荐只绑回环地址，用 SSH 隧道访问：`ssh -L 8000:127.0.0.1:8000 root@<服务器IP>`。
+
+### 访问鉴权
+
+面板所有接口（含首页）都要鉴权，三种方式任选其一：
+
+| 方式 | 用法 |
+|------|------|
+| 浏览器 | 打开面板时弹出的登录框，输入账号口令 |
+| HTTP Basic | `curl -u <账号>:<口令> http://127.0.0.1:8000/api/status` |
+| 令牌头 | `curl -H "X-AFRP-Token: <口令>" http://127.0.0.1:8000/api/status` |
+
+账号口令的来源与设置：
+
+```bash
+# 1. 看自动生成的口令
+docker logs afrp-web 2>&1 | grep "面板访问口令"
+
+# 2. 已落盘的口令（容器重建后依然有效）
+docker exec afrp-web cat /data/config/web_auth.json
+
+# 3. 启动时自己指定（推荐，密码不落在日志里）
+docker run -d --name afrp-web --restart unless-stopped \
+  -e AFRP_WEB_USER=admin \
+  -e AFRP_WEB_PASSWORD='换成你自己的强口令' \
+  -p 127.0.0.1:8000:8000 \
+  -v afrp-data:/data \
+  afrp/afrp
+```
+
+| 环境变量 | 默认值 | 说明 |
+|------|------|------|
+| `AFRP_WEB_USER` | `admin` | 面板登录账号 |
+| `AFRP_WEB_PASSWORD` | 自动生成 | 面板登录口令；不设则随机生成并写入 `/data/config/web_auth.json` |
+| `AFRP_WEB_ADDR` | `:8000` | 面板监听地址，容器内一般不用改 |
+
+同一来源连续输错 10 次会被临时锁定 15 分钟；口令存放在 `/data/config/web_auth.json`（权限 600），`config.json` 与 `frpc.toml` 也改为 600 权限存放。
 
 > 🇨🇳 **国内推荐用自有域名源** `pull.afrp.net/afrp/afrp`（EdgeOne 加速，地址短，镜像层由客户端直连国内 OSS）。
 
@@ -114,6 +154,7 @@ docker run --rm -v afrp-data:/data -v $(pwd):/backup alpine tar xzf /backup/afrp
 | `/data/config/config.json` | 主配置：账号、服务器、密钥、隧道列表 |
 | `/data/config/frpc.toml` | 自动生成的 frpc 配置，启动时直接使用 |
 | `/data/config/frpc_store.json` | 管理面板的代理存储文件（启用管理面板后生成） |
+| `/data/config/web_auth.json` | 面板登录账号口令（未用环境变量指定时自动生成） |
 | `/data/core/frpc` | 在线升级后的 frpc 二进制程序（未升级时使用镜像内置版本） |
 | `/data/logs/frpc.log` | frpc 运行日志 |
 
@@ -169,14 +210,17 @@ docker build --build-arg FRPC_VERSION=v0.71.1 -t afrp/afrp .
 
 ## API 接口
 
+以下接口全部需要鉴权（HTTP Basic、会话 Cookie 或 `X-AFRP-Token` 令牌头）。
+
 | 端点 | 方法 | 说明 |
 |------|------|------|
 | `/api/login` | POST | 官网账号密码登录，返回服务器列表、账号上次选择的服务器等 |
 | `/api/user` | GET | 当前登录用户信息（含 OIDC 认证状态、密钥是否已设置） |
-| `/api/config` | GET | 获取当前配置 |
+| `/api/config` | GET | 获取当前配置（不回显 Client Secret、登录令牌等密钥） |
 | `/api/config` | POST | 保存配置（服务器地址/端口/ID、Client Secret、管理面板开关）；开关变化时自动补齐默认配置、随机生成账号密码并重启 frpc |
 | `/api/secret` | GET | 获取当前账号的 Client Secret |
 | `/api/secret` | POST | 保存或轮换 Client Secret（`action: save` / `rotate`） |
+| `/api/panel-credential` | GET | 获取 frpc 管理面板的账号密码 |
 | `/api/frpc-toml` | GET | 读取当前 frpc.toml 内容 |
 | `/api/frpc-toml` | POST | 保存 frpc.toml，把文件里的 `[[proxies]]` 同步到隧道列表，并重启 frpc |
 | `/api/tunnels` | GET | 隧道列表（网页配置 + 管理面板存储文件 + frpc.toml 里的隧道，后两者会并入 config.json） |
@@ -197,6 +241,8 @@ docker build --build-arg FRPC_VERSION=v0.71.1 -t afrp/afrp .
 go run main.go
 
 # 访问 http://localhost:8000
+# 本地没有 /data 目录权限时可指定数据目录
+AFRP_WEB_PASSWORD=devpass go run main.go
 ```
 
 ## 构建
