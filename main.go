@@ -129,7 +129,6 @@ type LoginResponse struct {
 	Error    string   `json:"error,omitempty"`
 	Config   OIDCConfig `json:"config,omitempty"`
 	Servers  []Server `json:"servers,omitempty"`
-	Secret   string   `json:"secret,omitempty"`
 	SavedServerID int `json:"saved_server_id,omitempty"` // 该账号上次选择的服务器
 }
 
@@ -425,11 +424,8 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 			// 提取 client_secret
 			if cs, ok := userResult.Data["client_secret"].(string); ok {
 				clientSecret = cs
-				if len(clientSecret) > 10 {
-					log.Printf("Got client secret from API: %s...", clientSecret[:10])
-				} else {
-					log.Printf("Got client secret from API: %s", clientSecret)
-				}
+				// 密钥不进日志，只记长度
+				log.Printf("Got client secret from API (length %d)", len(clientSecret))
 			}
 			// 提取 user 对象中的字段
 			if userObj, ok := userResult.Data["user"].(map[string]interface{}); ok {
@@ -437,6 +433,8 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 			} else {
 				userInfo = userResult.Data
 			}
+			// 密钥不进用户信息，避免被 /api/user 回显
+			delete(userInfo, "client_secret")
 			// 保存会员信息到 userInfo
 			if groups, ok := userResult.Data["groups"]; ok {
 				userInfo["groups"] = groups
@@ -509,7 +507,6 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg.ClientSecret = secret
 	cfg.setAccountSecret(username, secret)
-	result.Secret = secret
 	log.Printf("Client Secret for %s: %v", username, secret != "")
 	if userInfo != nil {
 		cfg.UserInfo = userInfo // 保存完整用户信息（包括会员信息）
@@ -897,6 +894,66 @@ func randomPanelSecret(n int) string {
 	return string(out)
 }
 
+// 页面里显示密钥用的占位符，保存配置文件时换回真实密钥
+const tomlSecretPlaceholder = "AFRP_CLIENT_SECRET_MASKED"
+
+// frpc.toml 里的 clientSecret 明文只在磁盘上给 frpc 用，页面里换成占位符
+func maskTomlSecret(content string) string {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		key, _, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "auth.oidc.clientSecret" {
+			continue
+		}
+		lines[i] = key + "= \"" + tomlSecretPlaceholder + "\""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// 把页面里的占位符换回真实密钥
+func restoreTomlSecret(content, secret string) string {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		key, val, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "auth.oidc.clientSecret" {
+			continue
+		}
+		if !strings.Contains(val, tomlSecretPlaceholder) {
+			continue
+		}
+		lines[i] = key + "= \"" + escapeToml(secret) + "\""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// 页面上的密钥只给掩码，不回显明文
+func maskSecret(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return strings.Repeat("•", 16)
+}
+
+// 磁盘上保存的密钥密文（不解密），页面拿它显示密文形态；老配置是明文就返回空
+func storedSecretCipher(cfg Config) string {
+	var raw Config
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return ""
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return ""
+	}
+	v := raw.AccountSecrets[accountKey(cfg.User)]
+	if v == "" {
+		v = raw.ClientSecret
+	}
+	if strings.HasPrefix(v, secretCipherPrefix) {
+		return v
+	}
+	return ""
+}
+
 // 查看 / 保存 frpc.toml
 // 保存时把文件里的 [[proxies]] 同步到隧道列表，并原样写回配置文件
 func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
@@ -913,7 +970,12 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "content": string(data)})
+		// 密钥在页面里换成占位符，回显的只是掩码
+		content := string(data)
+		if cfg.currentSecret() != "" {
+			content = maskTomlSecret(content)
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "content": content})
 
 	case "POST":
 		var req struct {
@@ -928,7 +990,13 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		proxies, err := parseTomlProxies(req.Content)
+		// 页面里的占位符换回真实密钥再落盘
+		content := req.Content
+		if secret := cfg.currentSecret(); secret != "" {
+			content = restoreTomlSecret(content, secret)
+		}
+
+		proxies, err := parseTomlProxies(content)
 		if err != nil {
 			json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
@@ -938,7 +1006,7 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 		cfg.Tunnels = proxies
 		saveConfig(cfg)
 
-		if err := os.WriteFile(frpcConfigFile, []byte(req.Content), 0600); err != nil {
+		if err := os.WriteFile(frpcConfigFile, []byte(content), 0600); err != nil {
 			json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
@@ -976,7 +1044,14 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case "GET":
 		cfg := loadConfig()
-		json.NewEncoder(w).Encode(map[string]string{"secret": cfg.currentSecret()})
+		secret := cfg.currentSecret()
+		// 页面不回显明文：只给掩码和磁盘上的密文
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":            true,
+			"secret_set":    secret != "",
+			"secret_masked": maskSecret(secret),
+			"secret_cipher": storedSecretCipher(cfg),
+		})
 	case "POST":
 		var req struct {
 			Secret string `json:"secret"`
@@ -986,7 +1061,7 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		
+
 		cfg := loadConfig()
 		if req.Action == "rotate" {
 			// 使用登录 token 调用官网 API 生成新密钥
@@ -997,13 +1072,24 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 			}
 			req.Secret = newSecret
 		}
-		
+
 		cfg.ClientSecret = req.Secret
 		cfg.setAccountSecret(cfg.User, req.Secret)
 		saveConfig(cfg)
 		// 同步到 frpc 配置，避免启动时使用旧密钥
 		writeFrpcConfig(cfg)
-		json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "secret": req.Secret})
+
+		resp := map[string]interface{}{
+			"ok":            true,
+			"secret_set":    req.Secret != "",
+			"secret_masked": maskSecret(req.Secret),
+			"secret_cipher": storedSecretCipher(cfg),
+		}
+		// 重新生成的密钥官网只给这一次机会，明文在这里回显一次让用户抄走
+		if req.Action == "rotate" {
+			resp["secret"] = req.Secret
+		}
+		json.NewEncoder(w).Encode(resp)
 	}
 }
 

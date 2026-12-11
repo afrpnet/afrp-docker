@@ -362,6 +362,7 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
     <h2 style="margin-top: 20px;">Client Secret</h2>
     <div id="secret-display">
       <div class="secret-box" id="secret-value">加载中...</div>
+      <div class="hint-sm" id="secret-hint" style="margin: -4px 0 10px;"></div>
       <div class="secret-actions">
         <button class="secondary" onclick="showPasteSecret()">粘贴密钥</button>
         <button class="danger" onclick="confirmRotateSecret()">生成新密钥</button>
@@ -495,6 +496,7 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
   <div class="modal" onclick="event.stopPropagation()" style="max-width: 860px; width: 94%;">
     <h3>frpc.toml</h3>
     <p class="muted-sm-2">保存后文件里的隧道会同步到隧道管理列表；下次启动或改配置时该文件会按隧道列表重新生成。</p>
+    <p class="hint-sm" style="margin: 6px 0;">密钥在页面里显示为占位符，保存时自动还原为磁盘上的真实密钥。</p>
     <textarea id="toml-content" rows="20" spellcheck="false" style="font-family: Consolas, Monaco, monospace; font-size: 12px; line-height: 1.5; resize: vertical;"></textarea>
     <div id="toml-error" class="error-sm hidden" style="margin-top: 8px;"></div>
     <div class="modal-actions">
@@ -507,7 +509,7 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 <script>
 let selectedServer = null;
 let servers = [];
-let currentSecret = '';
+let secretState = { set: false, masked: '', cipher: '' };
 let currentIdentity = '';
 let currentPassword = '';
 let currentSite = 'https://www.afrp.net';
@@ -999,13 +1001,6 @@ async function doLogin() {
     // 保存配置到 localStorage
     saveLoginState(identity, site, servers);
 
-    // 如果登录响应中有 secret，直接显示
-    if (data.secret) {
-      console.log('Got secret from login response');
-      currentSecret = data.secret;
-      updateSecretDisplay();
-    }
-
     // 并行加载所有数据（总是加载 secret 以确保显示正确）
     Promise.all([
       loadSecret(),
@@ -1035,7 +1030,7 @@ function logout() {
   currentPassword = '';
   selectedServer = null;
   servers = [];
-  currentSecret = '';
+  secretState = { set: false, masked: '', cipher: '' };
   frpcRunning = false;
   updateServerSelectState();
   updateServerGroupBadge(null);
@@ -1262,32 +1257,54 @@ async function refreshServers() {
 
 async function loadSecret() {
   try {
-    console.log('Loading secret...');
     const res = await fetch('/api/secret');
     if (!res.ok) {
-      currentSecret = '';
-      updateSecretDisplay();
+      setSecretState(null);
       return;
     }
     const data = await res.json();
-    console.log('Secret loaded:', data);
-    currentSecret = data.secret || '';
-    updateSecretDisplay();
+    setSecretState(data);
   } catch (err) {
     console.error('Failed to load secret:', err);
-    currentSecret = '';
-    updateSecretDisplay();
+    setSecretState(null);
   }
+}
+
+// 密钥不在页面里回显明文，只存掩码和磁盘上的密文
+function setSecretState(data) {
+  secretState = {
+    set: !!(data && data.secret_set),
+    masked: (data && data.secret_masked) || '',
+    cipher: (data && data.secret_cipher) || ''
+  };
+  updateSecretDisplay();
+}
+
+function shortCipher(cipher) {
+  if (!cipher) return '';
+  const body = cipher.startsWith('enc:v1:') ? cipher.slice(7) : cipher;
+  return cipher.slice(0, 7) + body.slice(0, 12) + '…';
 }
 
 function updateSecretDisplay() {
   const el = document.getElementById('secret-value');
-  if (currentSecret) {
-    el.textContent = currentSecret;
+  const hint = document.getElementById('secret-hint');
+  if (secretState.set) {
+    el.textContent = secretState.masked || '••••••••••••••••';
     el.style.color = '';
+    const cipher = secretState.cipher;
+    if (cipher) {
+      hint.textContent = '已加密存放（AES-256-GCM），页面不回显明文；磁盘上保存为密文 ' + shortCipher(cipher);
+      hint.title = cipher;
+    } else {
+      hint.textContent = '已加密存放（AES-256-GCM），页面不回显明文。';
+      hint.title = '';
+    }
   } else {
     el.textContent = '未设置（请粘贴或生成新密钥）';
     el.style.color = 'var(--text-faint)';
+    hint.textContent = '';
+    hint.title = '';
   }
 }
 
@@ -1319,9 +1336,8 @@ async function savePastedSecret() {
     const data = await res.json();
 
     if (data.ok) {
-      currentSecret = secret;
-      updateSecretDisplay();
       closePasteModal();
+      loadSecret();
       alert('密钥已保存');
     }
   } catch (err) {
@@ -1343,9 +1359,14 @@ async function confirmRotateSecret() {
     const data = await res.json();
 
     if (data.ok) {
-      currentSecret = data.secret || '';
-      updateSecretDisplay();
-      alert('新密钥已生成并保存：\n\n' + currentSecret + '\n\n请妥善保存，旧密钥已失效。');
+      // 新密钥的明文只在这里给一次，页面别处都是密文
+      const shown = data.secret || '';
+      loadSecret();
+      if (shown) {
+        alert('新密钥已生成并保存：\n\n' + shown + '\n\n明文仅此一次显示，请立即复制保存；旧密钥已失效。');
+      } else {
+        alert('新密钥已生成并保存，明文不再回显。如需查看请到官网控制台重新生成。');
+      }
     } else {
       alert('生成失败：' + (data.error || '未知错误'));
     }
@@ -1498,8 +1519,7 @@ async function clearSecret() {
     const data = await res.json();
 
     if (data.ok) {
-      currentSecret = '';
-      updateSecretDisplay();
+      setSecretState(data);
       alert('密钥已清除');
     }
   } catch (err) {
