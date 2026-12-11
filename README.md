@@ -24,7 +24,7 @@ Docker 版 AFRP 内网穿透客户端，通过浏览器管理 frpc。无需安�
 
 ```bash
 # 拉取镜像（建议指定版本号，latest 随时会变）
-docker pull afrp/afrp:1.4.4
+docker pull afrp/afrp:1.4.5
 
 # 运行容器（配置持久化到 docker volume）
 docker run -d \
@@ -35,7 +35,7 @@ docker run -d \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  afrp/afrp:1.4.4
+  afrp/afrp:1.4.5
 
 # 访问 Web UI（默认面板只监听回环，用 SSH 隧道打开）
 ssh -L 8000:127.0.0.1:8000 root@<服务器IP>
@@ -112,7 +112,7 @@ docker run -d --name afrp-web --restart unless-stopped \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  pull.afrp.net/afrp/afrp:1.4.4
+  pull.afrp.net/afrp/afrp:1.4.5
 ```
 
 
@@ -120,7 +120,7 @@ docker run -d --name afrp-web --restart unless-stopped \
 
 1. **登录**：输入官网账号和密码，勾选「记住我」可保存账号以便下次一键登录
 2. **服务器**：选择节点。系统会按账号记住这次选择，下次登录自动回填；frpc 运行期间下拉框锁定，需先停止才能切换
-3. **Client Secret**：首次使用需粘贴官网「连接说明」里的密钥，或在页面点击「生成新密钥」由官网接口签发。密钥按账号保存，切换账号时自动取用对应密钥并写入 `frpc.toml`。页面上的密钥**只显示掩码和磁盘上的密文**，不回显明文；点「生成新密钥」后明文只在弹窗里出现一次，请当场复制保存
+3. **Client Secret**：首次使用需粘贴官网「连接说明」里的密钥，或在页面点击「生成新密钥」由官网接口签发。密钥按账号保存，切换账号时自动取用对应密钥并写入 `frpc.toml`。页面上的密钥**只显示掩码**，不回显明文；点「生成新密钥」后明文只在弹窗里出现一次，请当场复制保存
 4. **隧道**：点击「+ 添加隧道」填写名称、类型、本地 IP/端口等信息，保存后自动重启 frpc 使其立即生效；「隧道管理」标题右侧的「配置文件」可打开 `frpc.toml` 直接编辑，保存后文件里的隧道会同步到隧道列表，并自动重启 frpc；在 frpc 管理面板的「配置」页改过 `frpc.toml` 后，回到网页点「刷新」即可看到这些隧道
 5. **启动**：点击「启动」按钮，frpc 开始运行；「停止」可断开。点过「启动」后，容器或系统重启会自动把 frpc 拉起来（进程意外退出也会自动重拉）；点「停止」则不再自动启动
 6. **管理面板**：「状态」下方的小字勾选项「启用 frpc 管理面板」可开启 frpc 自带的 Web 面板，勾选后自动生成随机账号密码、写入 `frpc.toml` 的 `webServer` 段和 `[store]` 段并重启 frpc，下方会显示面板地址、账号和密码（Docker 部署需映射该端口，且只绑本机：`-p 127.0.0.1:7400:7400`）
@@ -133,13 +133,13 @@ docker run -d --name afrp-web --restart unless-stopped \
 
 ```bash
 docker stop afrp-web && docker rm afrp-web
-docker pull afrp/afrp:1.4.4
+docker pull afrp/afrp:1.4.5
 docker run -d --name afrp-web --restart unless-stopped \
   -p 127.0.0.1:8000:8000 -p 127.0.0.1:7400:7400 \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  afrp/afrp:1.4.4
+  afrp/afrp:1.4.5
 ```
 
 > 拉取地址请换成当初部署时用的那个源（见上方「镜像源」），四个源的镜像内容一致，换源不影响数据卷。端口绑定和口令环境变量要和首次部署时保持一致，别在升级时漏掉。
@@ -188,7 +188,7 @@ docker run --rm -v afrp-data:/data -v $(pwd):/backup alpine tar xzf /backup/afrp
 
 > 🔐 密钥、登录令牌这些敏感字段在 `config.json` 里是加密存放的（`enc:v1:` 开头），主密钥在 `/data/config/master.key`；老版本留下的明文配置读写一次就自动转成密文。主密钥可用环境变量 `AFRP_WEB_MASTER_KEY` 指定（32 字节 hex 或 base64），便于把密钥放到数据卷之外；主密钥丢了，配置里的密钥就解不开，只能重新登录重新签发。
 >
-> 面板的页面和接口都不回显密钥明文：Client Secret 卡片只显示掩码和密文，`frpc.toml` 里的密钥在页面上是占位符（保存时自动还原）。`frpc.toml` 里的密钥是 frpc 认证必须用的明文，只落在数据卷里（权限 600），不进日志、不进接口响应。
+> 面板的页面和接口都不回显密钥明文：Client Secret 卡片只显示掩码，`frpc.toml` 里的密钥在页面上是占位符（保存时自动还原）。`frpc.toml` 里的密钥是 frpc 认证必须用的明文，只落在数据卷里（权限 600），不进日志、不进接口响应。
 
 ### 管理面板与隧道管理
 
@@ -241,7 +241,7 @@ docker build --build-arg FRPC_VERSION=v0.71.1 -t afrp/afrp .
 | `/api/user` | GET | 当前登录用户信息（含 OIDC 认证状态、密钥是否已设置） |
 | `/api/config` | GET | 获取当前配置（不回显 Client Secret、登录令牌等密钥） |
 | `/api/config` | POST | 保存配置（服务器地址/端口/ID、Client Secret、管理面板开关）；开关变化时自动补齐默认配置、随机生成账号密码并重启 frpc |
-| `/api/secret` | GET | 获取当前账号的 Client Secret 状态（只返回掩码和磁盘上的密文，不回显明文） |
+| `/api/secret` | GET | 获取当前账号的 Client Secret 状态（只返回掩码，不回显明文） |
 | `/api/secret` | POST | 保存或轮换 Client Secret（`action: save` / `rotate`）；`rotate` 的响应里带一次明文供抄走 |
 | `/api/panel-credential` | GET | 获取 frpc 管理面板的账号密码 |
 | `/api/frpc-toml` | GET | 读取当前 frpc.toml 内容（密钥显示为占位符，保存时自动还原） |

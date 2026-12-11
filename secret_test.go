@@ -61,9 +61,8 @@ func TestSecretAPIDoesNotReturnPlaintext(t *testing.T) {
 	if masked, _ := got["secret_masked"].(string); masked == "" {
 		t.Fatal("应给出掩码")
 	}
-	cipher, _ := got["secret_cipher"].(string)
-	if !strings.HasPrefix(cipher, secretCipherPrefix) {
-		t.Fatalf("应给出磁盘上的密文，实际 %q", cipher)
+	if _, ok := got["secret_cipher"]; ok {
+		t.Fatal("接口不该再回显密文")
 	}
 }
 

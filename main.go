@@ -934,26 +934,6 @@ func maskSecret(secret string) string {
 	return strings.Repeat("•", 16)
 }
 
-// 磁盘上保存的密钥密文（不解密），页面拿它显示密文形态；老配置是明文就返回空
-func storedSecretCipher(cfg Config) string {
-	var raw Config
-	data, err := os.ReadFile(configFile)
-	if err != nil {
-		return ""
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return ""
-	}
-	v := raw.AccountSecrets[accountKey(cfg.User)]
-	if v == "" {
-		v = raw.ClientSecret
-	}
-	if strings.HasPrefix(v, secretCipherPrefix) {
-		return v
-	}
-	return ""
-}
-
 // 查看 / 保存 frpc.toml
 // 保存时把文件里的 [[proxies]] 同步到隧道列表，并原样写回配置文件
 func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
@@ -1045,12 +1025,11 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 	case "GET":
 		cfg := loadConfig()
 		secret := cfg.currentSecret()
-		// 页面不回显明文：只给掩码和磁盘上的密文
+		// 页面不回显明文：只给掩码
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":            true,
 			"secret_set":    secret != "",
 			"secret_masked": maskSecret(secret),
-			"secret_cipher": storedSecretCipher(cfg),
 		})
 	case "POST":
 		var req struct {
@@ -1083,7 +1062,6 @@ func handleSecret(w http.ResponseWriter, r *http.Request) {
 			"ok":            true,
 			"secret_set":    req.Secret != "",
 			"secret_masked": maskSecret(req.Secret),
-			"secret_cipher": storedSecretCipher(cfg),
 		}
 		// 重新生成的密钥官网只给这一次机会，明文在这里回显一次让用户抄走
 		if req.Action == "rotate" {

@@ -362,7 +362,6 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
     <h2 style="margin-top: 20px;">Client Secret</h2>
     <div id="secret-display">
       <div class="secret-box" id="secret-value">加载中...</div>
-      <div class="hint-sm" id="secret-hint" style="margin: -4px 0 10px;"></div>
       <div class="secret-actions">
         <button class="secondary" onclick="showPasteSecret()">粘贴密钥</button>
         <button class="danger" onclick="confirmRotateSecret()">生成新密钥</button>
@@ -509,7 +508,7 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 <script>
 let selectedServer = null;
 let servers = [];
-let secretState = { set: false, masked: '', cipher: '' };
+let secretState = { set: false, masked: '' };
 let currentIdentity = '';
 let currentPassword = '';
 let currentSite = 'https://www.afrp.net';
@@ -1030,7 +1029,7 @@ function logout() {
   currentPassword = '';
   selectedServer = null;
   servers = [];
-  secretState = { set: false, masked: '', cipher: '' };
+  secretState = { set: false, masked: '' };
   frpcRunning = false;
   updateServerSelectState();
   updateServerGroupBadge(null);
@@ -1270,41 +1269,23 @@ async function loadSecret() {
   }
 }
 
-// 密钥不在页面里回显明文，只存掩码和磁盘上的密文
+// 密钥不在页面里回显明文，只显示掩码
 function setSecretState(data) {
   secretState = {
     set: !!(data && data.secret_set),
-    masked: (data && data.secret_masked) || '',
-    cipher: (data && data.secret_cipher) || ''
+    masked: (data && data.secret_masked) || ''
   };
   updateSecretDisplay();
 }
 
-function shortCipher(cipher) {
-  if (!cipher) return '';
-  const body = cipher.startsWith('enc:v1:') ? cipher.slice(7) : cipher;
-  return cipher.slice(0, 7) + body.slice(0, 12) + '…';
-}
-
 function updateSecretDisplay() {
   const el = document.getElementById('secret-value');
-  const hint = document.getElementById('secret-hint');
   if (secretState.set) {
     el.textContent = secretState.masked || '••••••••••••••••';
     el.style.color = '';
-    const cipher = secretState.cipher;
-    if (cipher) {
-      hint.textContent = '已加密存放（AES-256-GCM），页面不回显明文；磁盘上保存为密文 ' + shortCipher(cipher);
-      hint.title = cipher;
-    } else {
-      hint.textContent = '已加密存放（AES-256-GCM），页面不回显明文。';
-      hint.title = '';
-    }
   } else {
     el.textContent = '未设置（请粘贴或生成新密钥）';
     el.style.color = 'var(--text-faint)';
-    hint.textContent = '';
-    hint.title = '';
   }
 }
 
