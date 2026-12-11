@@ -42,7 +42,7 @@ func loadMasterKey() ([]byte, error) {
 	if _, err := io.ReadFull(rand.Reader, key); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, key, 0600); err != nil {
+	if err := writeFilePrivate(path, key); err != nil {
 		return nil, err
 	}
 	return key, nil

@@ -77,7 +77,7 @@ func resolvePanelCredential() (panelCredential, bool, error) {
 	if err != nil {
 		return cred, false, err
 	}
-	if err := os.WriteFile(panelAuthPath(), data, 0600); err != nil {
+	if err := writeFilePrivate(panelAuthPath(), data); err != nil {
 		return cred, false, fmt.Errorf("写入面板凭据文件失败: %w", err)
 	}
 	return cred, true, nil

@@ -24,7 +24,7 @@ Docker 版 AFRP 内网穿透客户端，通过浏览器管理 frpc。无需安�
 
 ```bash
 # 拉取镜像（建议指定版本号，latest 随时会变）
-docker pull afrp/afrp:1.4.3
+docker pull afrp/afrp:1.4.4
 
 # 运行容器（配置持久化到 docker volume）
 docker run -d \
@@ -35,7 +35,7 @@ docker run -d \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  afrp/afrp:1.4.3
+  afrp/afrp:1.4.4
 
 # 访问 Web UI（默认面板只监听回环，用 SSH 隧道打开）
 ssh -L 8000:127.0.0.1:8000 root@<服务器IP>
@@ -89,7 +89,7 @@ docker run -d --name afrp-web --restart unless-stopped \
 | `AFRP_WEB_PASSWORD` | 自动生成 | 面板登录口令；不设则随机生成并写入 `/data/config/web_auth.json` |
 | `AFRP_WEB_ADDR` | `:8000` | 面板监听地址，容器内一般不用改 |
 
-同一来源连续输错 10 次会被临时锁定 15 分钟；口令存放在 `/data/config/web_auth.json`（权限 600），`config.json` 与 `frpc.toml` 也改为 600 权限存放。
+同一来源连续输错 10 次会被临时锁定 15 分钟；口令存放在 `/data/config/web_auth.json`（权限 600），`config.json` 与 `frpc.toml` 也改为 600 权限存放（老版本留下的宽松权限会在下一次写回时自动收紧）。
 
 > 🇨🇳 **国内推荐用自有域名源** `pull.afrp.net/afrp/afrp`（EdgeOne 加速，地址短，镜像层由客户端直连国内 OSS）。
 
@@ -112,7 +112,7 @@ docker run -d --name afrp-web --restart unless-stopped \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  pull.afrp.net/afrp/afrp:1.4.3
+  pull.afrp.net/afrp/afrp:1.4.4
 ```
 
 
@@ -133,13 +133,13 @@ docker run -d --name afrp-web --restart unless-stopped \
 
 ```bash
 docker stop afrp-web && docker rm afrp-web
-docker pull afrp/afrp:1.4.3
+docker pull afrp/afrp:1.4.4
 docker run -d --name afrp-web --restart unless-stopped \
   -p 127.0.0.1:8000:8000 -p 127.0.0.1:7400:7400 \
   -v afrp-data:/data \
   -e AFRP_WEB_USER=你的面板账号 \
   -e AFRP_WEB_PASSWORD=你的面板密码 \
-  afrp/afrp:1.4.3
+  afrp/afrp:1.4.4
 ```
 
 > 拉取地址请换成当初部署时用的那个源（见上方「镜像源」），四个源的镜像内容一致，换源不影响数据卷。端口绑定和口令环境变量要和首次部署时保持一致，别在升级时漏掉。

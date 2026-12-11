@@ -1006,7 +1006,7 @@ func handleFrpcToml(w http.ResponseWriter, r *http.Request) {
 		cfg.Tunnels = proxies
 		saveConfig(cfg)
 
-		if err := os.WriteFile(frpcConfigFile, []byte(content), 0600); err != nil {
+		if err := writeFilePrivate(frpcConfigFile, []byte(content)); err != nil {
 			json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
@@ -1191,7 +1191,7 @@ func saveStoreFile(cfg Config, f storeFile) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(storeFilePath(cfg), data, 0600)
+	return writeFilePrivate(storeFilePath(cfg), data)
 }
 
 // frpc 支持的代理类型
@@ -1768,10 +1768,18 @@ func loadConfig() Config {
 	return cfg
 }
 
+// 写文件并收紧权限：已存在的文件不会被 WriteFile 改权限，得显式 chmod
+func writeFilePrivate(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0600)
+}
+
 func saveConfig(cfg Config) {
 	// 敏感字段落盘前加密，别以明文躺在数据卷里
 	data, _ := json.MarshalIndent(cfg.forStorage(), "", "  ")
-	os.WriteFile(configFile, data, 0600)
+	writeFilePrivate(configFile, data)
 }
 
 // redactConfig 配置接口不回显密钥：账号密钥、登录 token、面板密码都不在这里出
@@ -1864,7 +1872,7 @@ path = "%s"
 		toml += "\n" + block
 	}
 
-	os.WriteFile(frpcConfigFile, []byte(toml), 0600)
+	writeFilePrivate(frpcConfigFile, []byte(toml))
 }
 
 // 重新生成 frpc.toml
